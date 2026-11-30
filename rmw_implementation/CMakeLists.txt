@@ -1,17 +1,14 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.20)
 
 project(rmw_implementation)
-
-# Default to C++14
-if(NOT CMAKE_CXX_STANDARD)
-  set(CMAKE_CXX_STANDARD 14)
-endif()
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
 find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_ros_core REQUIRED)
+find_package(rmw REQUIRED)
 find_package(rmw_implementation_cmake REQUIRED)
 
 if(BUILD_TESTING)
@@ -56,6 +53,7 @@ else()
   target_link_libraries(${PROJECT_NAME} PUBLIC
     rmw::rmw)
   target_link_libraries(${PROJECT_NAME} PRIVATE
+    ament_cmake_ros_core::ament_ros_defaults
     ament_index_cpp::ament_index_cpp
     rcpputils::rcpputils
     rcutils::rcutils)
@@ -80,17 +78,15 @@ else()
   if(BUILD_TESTING)
     find_package(ament_cmake_gtest REQUIRED)
     ament_add_gtest(test_functions test/test_functions.cpp)
-    ament_target_dependencies(test_functions rcutils rmw)
     target_link_libraries(test_functions
       ${PROJECT_NAME}
-      ament_index_cpp::ament_index_cpp
+      ament_cmake_ros_core::ament_ros_defaults
       rcpputils::rcpputils
-      rcutils::rcutils)
+      rcutils::rcutils
+      rmw::rmw
+    )
 
     find_package(performance_test_fixture REQUIRED)
-    # Give cppcheck hints about macro definitions coming from outside this package
-    get_target_property(ament_cmake_cppcheck_ADDITIONAL_INCLUDE_DIRS performance_test_fixture::performance_test_fixture
-      INTERFACE_INCLUDE_DIRECTORIES)
 
     macro(benchmark_rmws)
       find_package(${rmw_implementation} REQUIRED)
@@ -102,6 +98,7 @@ else()
       if(TARGET benchmark_symbols${target_suffix})
         target_link_libraries(benchmark_symbols${target_suffix}
           ${PROJECT_NAME}
+          ament_cmake_ros_core::ament_ros_defaults
           ament_index_cpp::ament_index_cpp
           rcpputils::rcpputils
           rcutils::rcutils)
@@ -118,6 +115,10 @@ else()
   )
 endif()
 
+# Listing rosidl_typesupport_{c,cpp} here doesn't make sense, since they're just base language
+# typesupport packages. However, rclpy doesn't get built if C typesupport doesn't exist. It uses
+# get_rmw_typesupport() to get the C typesupport packages for rmw_implementation, which doesn't
+# differentiate between an empty list and no list, so we need to provide at least one package here.
 register_rmw_implementation(
   "c:rosidl_typesupport_c"
   "cpp:rosidl_typesupport_cpp"

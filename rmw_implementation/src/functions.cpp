@@ -15,6 +15,7 @@
 #include "functions.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -34,6 +35,7 @@
 #include "rmw/features.h"
 #include "rmw/get_network_flow_endpoints.h"
 #include "rmw/get_node_info_and_types.h"
+#include "rmw/get_service_endpoint_info.h"
 #include "rmw/get_service_names_and_types.h"
 #include "rmw/get_topic_endpoint_info.h"
 #include "rmw/get_topic_names_and_types.h"
@@ -108,8 +110,8 @@ load_library()
   // OK, we failed to load the default RMW.  Fetch all of the ones we can
   // find and attempt to load them one-by-one.
   rmw_reset_error();
-  const std::map<std::string, std::string> packages_with_prefixes = ament_index_cpp::get_resources(
-    "rmw_typesupport");
+  const std::map<std::string, std::filesystem::path> packages_with_prefixes =
+    ament_index_cpp::get_resources_by_name("rmw_typesupport");
   for (const auto & package_prefix_pair : packages_with_prefixes) {
     if (package_prefix_pair.first != "rmw_implementation") {
       ret = attempt_to_load_one_rmw(package_prefix_pair.first);
@@ -533,7 +535,7 @@ RMW_INTERFACE_FN(
 RMW_INTERFACE_FN(
   rmw_send_response,
   rmw_ret_t, RMW_RET_ERROR,
-  3, ARG_TYPES(const rmw_service_t *, rmw_request_id_t *, void *))
+  3, ARG_TYPES(const rmw_service_t *, rmw_request_id_t *, const void *))
 
 RMW_INTERFACE_FN(
   rmw_service_response_publisher_get_actual_qos,
@@ -647,6 +649,21 @@ RMW_INTERFACE_FN(
   3, ARG_TYPES(const rmw_node_t *, const char *, size_t *))
 
 RMW_INTERFACE_FN(
+  rmw_count_clients,
+  rmw_ret_t, RMW_RET_ERROR,
+  3, ARG_TYPES(const rmw_node_t *, const char *, size_t *))
+
+RMW_INTERFACE_FN(
+  rmw_count_services,
+  rmw_ret_t, RMW_RET_ERROR,
+  3, ARG_TYPES(const rmw_node_t *, const char *, size_t *))
+
+RMW_INTERFACE_FN(
+  rmw_get_gid_for_client,
+  rmw_ret_t, RMW_RET_ERROR,
+  2, ARG_TYPES(const rmw_client_t *, rmw_gid_t *))
+
+RMW_INTERFACE_FN(
   rmw_get_gid_for_publisher,
   rmw_ret_t, RMW_RET_ERROR,
   2, ARG_TYPES(const rmw_publisher_t *, rmw_gid_t *))
@@ -685,6 +702,26 @@ RMW_INTERFACE_FN(
     const char *,
     bool,
     rmw_topic_endpoint_info_array_t *))
+
+RMW_INTERFACE_FN(
+  rmw_get_clients_info_by_service,
+  rmw_ret_t, RMW_RET_ERROR,
+  5, ARG_TYPES(
+    const rmw_node_t *,
+    rcutils_allocator_t *,
+    const char *,
+    bool,
+    rmw_service_endpoint_info_array_t *))
+
+RMW_INTERFACE_FN(
+  rmw_get_servers_info_by_service,
+  rmw_ret_t, RMW_RET_ERROR,
+  5, ARG_TYPES(
+    const rmw_node_t *,
+    rcutils_allocator_t *,
+    const char *,
+    bool,
+    rmw_service_endpoint_info_array_t *))
 
 RMW_INTERFACE_FN(
   rmw_qos_profile_check_compatible,
@@ -741,6 +778,38 @@ RMW_INTERFACE_FN(
   bool, false,
   1, ARG_TYPES(
     rmw_feature_t))
+
+RMW_INTERFACE_FN(
+  rmw_event_type_is_supported,
+  bool, false,
+  1, ARG_TYPES(
+    rmw_event_type_t))
+
+RMW_INTERFACE_FN(
+  rmw_take_dynamic_message,
+  rmw_ret_t, RMW_RET_ERROR,
+  4, ARG_TYPES(
+    const rmw_subscription_t *,
+    rosidl_dynamic_typesupport_dynamic_data_t *,
+    bool *,
+    rmw_subscription_allocation_t *))
+
+RMW_INTERFACE_FN(
+  rmw_take_dynamic_message_with_info,
+  rmw_ret_t, RMW_RET_ERROR,
+  5, ARG_TYPES(
+    const rmw_subscription_t *,
+    rosidl_dynamic_typesupport_dynamic_data_t *,
+    bool *,
+    rmw_message_info_t *,
+    rmw_subscription_allocation_t *))
+
+RMW_INTERFACE_FN(
+  rmw_serialization_support_init,
+  rmw_ret_t, RMW_RET_ERROR,
+  3, ARG_TYPES(
+    const char *, rcutils_allocator_t *, rosidl_dynamic_typesupport_serialization_support_t *))
+
 
 #define GET_SYMBOL(x) symbol_ ## x = get_symbol(#x);
 
@@ -800,6 +869,7 @@ void prefetch_symbols(void)
   GET_SYMBOL(rmw_take_request)
   GET_SYMBOL(rmw_send_response)
   GET_SYMBOL(rmw_take_event)
+  GET_SYMBOL(rmw_event_type_is_supported)
   GET_SYMBOL(rmw_create_guard_condition)
   GET_SYMBOL(rmw_destroy_guard_condition)
   GET_SYMBOL(rmw_trigger_guard_condition)
@@ -816,6 +886,9 @@ void prefetch_symbols(void)
   GET_SYMBOL(rmw_get_node_names_with_enclaves)
   GET_SYMBOL(rmw_count_publishers)
   GET_SYMBOL(rmw_count_subscribers)
+  GET_SYMBOL(rmw_count_clients)
+  GET_SYMBOL(rmw_count_services)
+  GET_SYMBOL(rmw_get_gid_for_client)
   GET_SYMBOL(rmw_get_gid_for_publisher)
   GET_SYMBOL(rmw_compare_gids_equal)
   GET_SYMBOL(rmw_service_response_publisher_get_actual_qos)
@@ -824,6 +897,8 @@ void prefetch_symbols(void)
   GET_SYMBOL(rmw_set_log_severity)
   GET_SYMBOL(rmw_get_publishers_info_by_topic)
   GET_SYMBOL(rmw_get_subscriptions_info_by_topic)
+  GET_SYMBOL(rmw_get_clients_info_by_service)
+  GET_SYMBOL(rmw_get_servers_info_by_service)
   GET_SYMBOL(rmw_qos_profile_check_compatible)
   GET_SYMBOL(rmw_publisher_get_network_flow_endpoints)
   GET_SYMBOL(rmw_subscription_get_network_flow_endpoints)
@@ -834,6 +909,9 @@ void prefetch_symbols(void)
   GET_SYMBOL(rmw_client_set_on_new_response_callback)
   GET_SYMBOL(rmw_event_set_callback)
   GET_SYMBOL(rmw_feature_supported)
+  GET_SYMBOL(rmw_take_dynamic_message)
+  GET_SYMBOL(rmw_take_dynamic_message_with_info)
+  GET_SYMBOL(rmw_serialization_support_init)
 }
 
 void * symbol_rmw_init = nullptr;
@@ -934,12 +1012,17 @@ unload_library()
   symbol_rmw_get_node_names_with_enclaves = nullptr;
   symbol_rmw_count_publishers = nullptr;
   symbol_rmw_count_subscribers = nullptr;
+  symbol_rmw_count_clients = nullptr;
+  symbol_rmw_count_services = nullptr;
+  symbol_rmw_get_gid_for_client = nullptr;
   symbol_rmw_get_gid_for_publisher = nullptr;
   symbol_rmw_compare_gids_equal = nullptr;
   symbol_rmw_service_server_is_available = nullptr;
   symbol_rmw_set_log_severity = nullptr;
   symbol_rmw_get_publishers_info_by_topic = nullptr;
   symbol_rmw_get_subscriptions_info_by_topic = nullptr;
+  symbol_rmw_get_clients_info_by_service = nullptr;
+  symbol_rmw_get_servers_info_by_service = nullptr;
   symbol_rmw_qos_profile_check_compatible = nullptr;
   symbol_rmw_publisher_get_network_flow_endpoints = nullptr;
   symbol_rmw_subscription_get_network_flow_endpoints = nullptr;
@@ -949,5 +1032,9 @@ unload_library()
   symbol_rmw_client_set_on_new_response_callback = nullptr;
   symbol_rmw_event_set_callback = nullptr;
   symbol_rmw_feature_supported = nullptr;
+  symbol_rmw_event_type_is_supported = nullptr;
+  symbol_rmw_take_dynamic_message = nullptr;
+  symbol_rmw_take_dynamic_message_with_info = nullptr;
+  symbol_rmw_serialization_support_init = nullptr;
   g_rmw_lib.reset();
 }

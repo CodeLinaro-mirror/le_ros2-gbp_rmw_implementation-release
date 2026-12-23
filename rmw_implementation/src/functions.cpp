@@ -15,6 +15,7 @@
 #include "functions.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -34,6 +35,7 @@
 #include "rmw/features.h"
 #include "rmw/get_network_flow_endpoints.h"
 #include "rmw/get_node_info_and_types.h"
+#include "rmw/get_service_endpoint_info.h"
 #include "rmw/get_service_names_and_types.h"
 #include "rmw/get_topic_endpoint_info.h"
 #include "rmw/get_topic_names_and_types.h"
@@ -43,7 +45,16 @@
 #define STRINGIFY_(s) #s
 #define STRINGIFY(s) STRINGIFY_(s)
 
-static std::shared_ptr<rcpputils::SharedLibrary> g_rmw_lib = nullptr;
+// The handle is intentionally never destroyed, so the RMW implementation library is not
+// unloaded by a static destructor of this library at process exit.
+// During exit, that library can be the last one keeping this library loaded, for example when
+// the application has dlclose()d its library that uses ROS 2 but the dynamic loader could not
+// unload it yet. Unloading the RMW implementation library from here would then unmap this
+// library while its destructor is still running.
+// See https://github.com/ros2/rmw_implementation/issues/301.
+// unload_library() still unloads it on request.
+static std::shared_ptr<rcpputils::SharedLibrary> & g_rmw_lib =
+  *new std::shared_ptr<rcpputils::SharedLibrary>();
 
 static std::shared_ptr<rcpputils::SharedLibrary>
 attempt_to_load_one_rmw(const std::string & library)
@@ -60,7 +71,7 @@ attempt_to_load_one_rmw(const std::string & library)
   }
 
   try {
-    ret = std::make_shared<rcpputils::SharedLibrary>(library_name);
+    ret = std::make_shared<rcpputils::SharedLibrary>(std::filesystem::path{library_name});
   } catch (const std::exception & e) {
     RMW_SET_ERROR_MSG_WITH_FORMAT_STRING(
       "failed to load shared library '%s' due to %s",
@@ -108,8 +119,8 @@ load_library()
   // OK, we failed to load the default RMW.  Fetch all of the ones we can
   // find and attempt to load them one-by-one.
   rmw_reset_error();
-  const std::map<std::string, std::string> packages_with_prefixes = ament_index_cpp::get_resources(
-    "rmw_typesupport");
+  const std::map<std::string, std::filesystem::path> packages_with_prefixes =
+    ament_index_cpp::get_resources_by_name("rmw_typesupport");
   for (const auto & package_prefix_pair : packages_with_prefixes) {
     if (package_prefix_pair.first != "rmw_implementation") {
       ret = attempt_to_load_one_rmw(package_prefix_pair.first);
@@ -533,7 +544,7 @@ RMW_INTERFACE_FN(
 RMW_INTERFACE_FN(
   rmw_send_response,
   rmw_ret_t, RMW_RET_ERROR,
-  3, ARG_TYPES(const rmw_service_t *, rmw_request_id_t *, void *))
+  3, ARG_TYPES(const rmw_service_t *, rmw_request_id_t *, const void *))
 
 RMW_INTERFACE_FN(
   rmw_service_response_publisher_get_actual_qos,
@@ -700,6 +711,26 @@ RMW_INTERFACE_FN(
     const char *,
     bool,
     rmw_topic_endpoint_info_array_t *))
+
+RMW_INTERFACE_FN(
+  rmw_get_clients_info_by_service,
+  rmw_ret_t, RMW_RET_ERROR,
+  5, ARG_TYPES(
+    const rmw_node_t *,
+    rcutils_allocator_t *,
+    const char *,
+    bool,
+    rmw_service_endpoint_info_array_t *))
+
+RMW_INTERFACE_FN(
+  rmw_get_servers_info_by_service,
+  rmw_ret_t, RMW_RET_ERROR,
+  5, ARG_TYPES(
+    const rmw_node_t *,
+    rcutils_allocator_t *,
+    const char *,
+    bool,
+    rmw_service_endpoint_info_array_t *))
 
 RMW_INTERFACE_FN(
   rmw_qos_profile_check_compatible,
@@ -875,6 +906,8 @@ void prefetch_symbols(void)
   GET_SYMBOL(rmw_set_log_severity)
   GET_SYMBOL(rmw_get_publishers_info_by_topic)
   GET_SYMBOL(rmw_get_subscriptions_info_by_topic)
+  GET_SYMBOL(rmw_get_clients_info_by_service)
+  GET_SYMBOL(rmw_get_servers_info_by_service)
   GET_SYMBOL(rmw_qos_profile_check_compatible)
   GET_SYMBOL(rmw_publisher_get_network_flow_endpoints)
   GET_SYMBOL(rmw_subscription_get_network_flow_endpoints)
@@ -997,6 +1030,8 @@ unload_library()
   symbol_rmw_set_log_severity = nullptr;
   symbol_rmw_get_publishers_info_by_topic = nullptr;
   symbol_rmw_get_subscriptions_info_by_topic = nullptr;
+  symbol_rmw_get_clients_info_by_service = nullptr;
+  symbol_rmw_get_servers_info_by_service = nullptr;
   symbol_rmw_qos_profile_check_compatible = nullptr;
   symbol_rmw_publisher_get_network_flow_endpoints = nullptr;
   symbol_rmw_subscription_get_network_flow_endpoints = nullptr;

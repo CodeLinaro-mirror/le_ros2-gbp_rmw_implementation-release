@@ -1,18 +1,13 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.20)
 
 project(rmw_implementation)
-
-# Default to C++17
-if(NOT CMAKE_CXX_STANDARD)
-  set(CMAKE_CXX_STANDARD 17)
-  set(CMAKE_CXX_STANDARD_REQUIRED ON)
-endif()
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
 find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_ros_core REQUIRED)
 find_package(rmw REQUIRED)
 find_package(rmw_implementation_cmake REQUIRED)
 
@@ -58,6 +53,7 @@ else()
   target_link_libraries(${PROJECT_NAME} PUBLIC
     rmw::rmw)
   target_link_libraries(${PROJECT_NAME} PRIVATE
+    ament_cmake_ros_core::ament_ros_defaults
     ament_index_cpp::ament_index_cpp
     rcpputils::rcpputils
     rcutils::rcutils)
@@ -84,15 +80,37 @@ else()
     ament_add_gtest(test_functions test/test_functions.cpp)
     target_link_libraries(test_functions
       ${PROJECT_NAME}
+      ament_cmake_ros_core::ament_ros_defaults
       rcpputils::rcpputils
       rcutils::rcutils
       rmw::rmw
     )
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      # An RMW implementation that ends the process with an error if an exit handler unloads it.
+      add_library(fake_rmw_implementation SHARED test/fake_rmw_implementation.c)
+      target_link_libraries(fake_rmw_implementation PRIVATE
+        ament_cmake_ros_core::ament_ros_defaults
+        rmw::rmw
+      )
+
+      # The test loads rmw_implementation at runtime, so it does not link it.
+      ament_add_gtest(test_unload_at_exit test/test_unload_at_exit.cpp
+        APPEND_LIBRARY_DIRS "${CMAKE_CURRENT_BINARY_DIR}"
+        ENV RMW_IMPLEMENTATION=fake_rmw_implementation)
+      if(TARGET test_unload_at_exit)
+        add_dependencies(test_unload_at_exit ${PROJECT_NAME} fake_rmw_implementation)
+        target_compile_definitions(test_unload_at_exit PRIVATE
+          "RMW_IMPLEMENTATION_LIBRARY=\"$<TARGET_FILE:${PROJECT_NAME}>\"")
+        target_link_libraries(test_unload_at_exit
+          ament_cmake_ros_core::ament_ros_defaults
+          rmw::rmw
+          ${CMAKE_DL_LIBS}
+        )
+      endif()
+    endif()
+
     find_package(performance_test_fixture REQUIRED)
-    # Give cppcheck hints about macro definitions coming from outside this package
-    get_target_property(ament_cmake_cppcheck_ADDITIONAL_INCLUDE_DIRS performance_test_fixture::performance_test_fixture
-      INTERFACE_INCLUDE_DIRECTORIES)
 
     macro(benchmark_rmws)
       find_package(${rmw_implementation} REQUIRED)
@@ -104,6 +122,7 @@ else()
       if(TARGET benchmark_symbols${target_suffix})
         target_link_libraries(benchmark_symbols${target_suffix}
           ${PROJECT_NAME}
+          ament_cmake_ros_core::ament_ros_defaults
           ament_index_cpp::ament_index_cpp
           rcpputils::rcpputils
           rcutils::rcutils)
@@ -120,6 +139,10 @@ else()
   )
 endif()
 
+# Listing rosidl_typesupport_{c,cpp} here doesn't make sense, since they're just base language
+# typesupport packages. However, rclpy doesn't get built if C typesupport doesn't exist. It uses
+# get_rmw_typesupport() to get the C typesupport packages for rmw_implementation, which doesn't
+# differentiate between an empty list and no list, so we need to provide at least one package here.
 register_rmw_implementation(
   "c:rosidl_typesupport_c"
   "cpp:rosidl_typesupport_cpp"
